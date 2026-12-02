@@ -161,14 +161,15 @@ export function ProjectsView({
               allowAddRows={false}
               maxItemsPerRow={3}
               expandable
-              categories={section.links.map((link) => {
-                const first = firstProjectOfCategory(link);
-                return {
-                  id: link.id,
-                  label: link.label,
-                  href: first ? projectHref(link.id, first.id) : null,
-                };
-              })}
+              categories={section.links.map((link) => ({
+                id: link.id,
+                label: link.label,
+                projects: link.projects.map((project) => ({
+                  id: project.id,
+                  label: project.title,
+                  href: projectHref(link.id, project.id),
+                })),
+              }))}
             />
           </div>
 

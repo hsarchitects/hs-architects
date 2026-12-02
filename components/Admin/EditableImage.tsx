@@ -5,9 +5,18 @@ import { createPortal } from "react-dom";
 import Image, { type ImageLoaderProps } from "next/image";
 import { useEditMode } from "./EditModeContext";
 
-type SaveArgs = { src: string; alt: string; categoryId?: string };
+type SaveArgs = {
+  src: string;
+  alt: string;
+  categoryId?: string;
+  projectId?: string;
+};
 
-type CategoryOption = { id: string; label: string };
+type CategoryOption = {
+  id: string;
+  label: string;
+  projects: { id: string; label: string }[];
+};
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_FILE_SIZE = 8 * 1024 * 1024; // 8MB
@@ -33,11 +42,13 @@ type EditableImageProps = {
   imageClassName?: string;
   wrapperClassName?: string;
   /**
-   * When given, the modal also offers a "Project type" picker and the save
-   * carries the chosen `categoryId` (undefined for "Unselected").
+   * When given, the modal also offers a "Project type" then "Project"
+   * picker, and the save carries the chosen `categoryId` and `projectId`
+   * (both undefined for "Unselected").
    */
   categoryOptions?: CategoryOption[];
   categoryId?: string;
+  projectId?: string;
 } & (
   | { fill: true; width?: undefined; height?: undefined; priority?: boolean }
   | { fill?: false; width: number; height: number; priority?: boolean }
@@ -78,6 +89,7 @@ export function EditableImage({
   wrapperClassName,
   categoryOptions,
   categoryId,
+  projectId,
   fill,
   width,
   height,
@@ -155,6 +167,7 @@ export function EditableImage({
           altLabel={altLabel}
           categoryOptions={categoryOptions}
           currentCategoryId={categoryId}
+          currentProjectId={projectId}
           onClose={() => setIsModalOpen(false)}
           onSave={async (next) => {
             try {
@@ -180,6 +193,7 @@ function EditImageModal({
   altLabel,
   categoryOptions,
   currentCategoryId,
+  currentProjectId,
   onClose,
   onSave,
 }: {
@@ -188,6 +202,7 @@ function EditImageModal({
   altLabel: string;
   categoryOptions?: CategoryOption[];
   currentCategoryId?: string;
+  currentProjectId?: string;
   onClose: () => void;
   onSave: (next: SaveArgs) => Promise<void>;
 }) {
@@ -195,10 +210,21 @@ function EditImageModal({
   const [file, setFile] = useState<File | null>(null);
   const [urlInput, setUrlInput] = useState("");
   const [altInput, setAltInput] = useState(currentAlt);
-  // A type that has since been deleted falls back to "Unselected".
-  const [categoryInput, setCategoryInput] = useState(
-    categoryOptions?.find((option) => option.id === currentCategoryId)?.id ?? ""
+  // A type that has since been deleted falls back to "Unselected", and a
+  // deleted project to its type's first project.
+  const currentCategory = categoryOptions?.find(
+    (option) => option.id === currentCategoryId
   );
+  const [categoryInput, setCategoryInput] = useState(currentCategory?.id ?? "");
+  const [projectInput, setProjectInput] = useState(
+    (
+      currentCategory?.projects.find((p) => p.id === currentProjectId) ??
+      currentCategory?.projects[0]
+    )?.id ?? ""
+  );
+  const projectOptions =
+    categoryOptions?.find((option) => option.id === categoryInput)?.projects ??
+    [];
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -250,7 +276,10 @@ function EditImageModal({
       await onSave({
         src: nextSrc,
         alt: altInput.trim(),
-        ...(categoryOptions && { categoryId: categoryInput || undefined }),
+        ...(categoryOptions && {
+          categoryId: categoryInput || undefined,
+          projectId: (categoryInput && projectInput) || undefined,
+        }),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save. Try again.");
@@ -328,7 +357,13 @@ function EditImageModal({
             </label>
             <select
               value={categoryInput}
-              onChange={(e) => setCategoryInput(e.target.value)}
+              onChange={(e) => {
+                setCategoryInput(e.target.value);
+                setProjectInput(
+                  categoryOptions.find((o) => o.id === e.target.value)
+                    ?.projects[0]?.id ?? ""
+                );
+              }}
               className="w-full border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-stone-500"
             >
               <option value="">Unselected</option>
@@ -338,6 +373,29 @@ function EditImageModal({
                 </option>
               ))}
             </select>
+
+            {categoryInput && (
+              <>
+                <label className="mb-1.5 mt-4 block text-sm text-stone-600">
+                  Project
+                </label>
+                <select
+                  value={projectInput}
+                  onChange={(e) => setProjectInput(e.target.value)}
+                  disabled={projectOptions.length === 0}
+                  className="w-full border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-stone-500 disabled:text-stone-400"
+                >
+                  {projectOptions.length === 0 && (
+                    <option value="">No projects in this type yet</option>
+                  )}
+                  {projectOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
           </div>
         )}
 

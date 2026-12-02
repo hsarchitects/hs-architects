@@ -7,10 +7,28 @@ import { useEditMode } from "@/components/Admin/EditModeContext";
 import type { ProjectImage, ProjectImageRow } from "@/lib/content";
 
 /** What the image modal hands back. */
-type ImageEdit = Pick<ProjectImage, "src" | "alt" | "categoryId">;
+type ImageEdit = Pick<ProjectImage, "src" | "alt" | "categoryId" | "projectId">;
 
-/** A project type a tile can point at; `href` is null while it has no projects. */
-export type CanvasCategory = { id: string; label: string; href: string | null };
+/** A project type a tile can point at, with the projects filed under it. */
+export type CanvasCategory = {
+  id: string;
+  label: string;
+  projects: { id: string; label: string; href: string }[];
+};
+
+type TileLink = { label: string; href: string };
+
+/** The project a tile opens: its chosen one, else its type's first. */
+function tileLink(
+  categories: CanvasCategory[] | undefined,
+  item: ProjectImage
+): TileLink | undefined {
+  const category = categories?.find((c) => c.id === item.categoryId);
+  return (
+    category?.projects.find((p) => p.id === item.projectId) ??
+    category?.projects[0]
+  );
+}
 
 type ProjectCanvasProps = {
   rows: ProjectImageRow[];
@@ -462,9 +480,7 @@ function CanvasRow({
               rowIndex={rowIndex}
               rowCount={rowCount}
               alt={item.alt}
-              link={categories?.find(
-                (category) => category.id === item.categoryId
-              )}
+              link={tileLink(categories, item)}
               onExpandChange={(open) => onExpandChange(item.id, open)}
             >
               {item.src ? (
@@ -478,6 +494,7 @@ function CanvasRow({
                   imageClassName="object-cover"
                   categoryOptions={categories}
                   categoryId={item.categoryId}
+                  projectId={item.projectId}
                   onSave={(next) => onImageSave(item.id, next)}
                 />
               ) : isEditable ? (
@@ -560,8 +577,8 @@ function TileFrame({
   rowIndex: number;
   rowCount: number;
   alt: string;
-  /** The project type this tile opens, if the admin has picked one. */
-  link?: CanvasCategory;
+  /** The project this tile opens, if the admin has picked one. */
+  link?: TileLink;
   onExpandChange: (open: boolean) => void;
   children: React.ReactNode;
 }) {
@@ -609,8 +626,7 @@ function TileFrame({
     style,
   };
 
-  // A tile with a project type opens that type's first project.
-  if (link?.href) {
+  if (link) {
     return (
       <Link href={link.href} aria-label={alt || link.label} {...hover}>
         {children}

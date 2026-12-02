@@ -73,6 +73,11 @@ export type ProjectImage = {
    * grid. Absent means "Unselected" — the tile isn't a link.
    */
   categoryId?: string;
+  /**
+   * The project (within `categoryId`) the tile opens. Absent, or pointing at
+   * a deleted project, falls back to the type's first project.
+   */
+  projectId?: string;
 };
 
 /**
@@ -278,6 +283,9 @@ function isProjectImageRow(value: unknown): value is ProjectImageRow {
         (item as ProjectImage).span > 0 &&
         ["undefined", "string"].includes(
           typeof (item as ProjectImage).categoryId
+        ) &&
+        ["undefined", "string"].includes(
+          typeof (item as ProjectImage).projectId
         )
     )
   );

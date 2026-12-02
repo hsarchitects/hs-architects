@@ -150,8 +150,8 @@ function AdminProjectsEditorInner({ initialContent }: { initialContent: SiteCont
       // Tiles that pointed at this type go back to "Unselected".
       rows: section.rows.map((row) => ({
         ...row,
-        items: row.items.map(({ categoryId, ...item }) =>
-          categoryId === linkId ? item : { ...item, categoryId }
+        items: row.items.map(({ categoryId, projectId, ...item }) =>
+          categoryId === linkId ? item : { ...item, categoryId, projectId }
         ),
       })),
     }));
