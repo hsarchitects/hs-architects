@@ -83,12 +83,24 @@ export function EditableText({
   }
 
   const Wrapper = showValue ? "div" : "span";
+  // An empty value renders nothing to hover, so the hover-only pencil would
+  // be unreachable (e.g. a new project's blank meta fields). Show a
+  // placeholder and keep the pencil visible instead.
+  const isEmpty = showValue && !value;
 
   return (
     <Wrapper
       className={`group relative ${showValue ? "block w-full" : "inline-flex"}`}
     >
-      {showValue && <Tag className={className}>{value}</Tag>}
+      {showValue && (
+        <Tag className={className}>
+          {isEmpty ? (
+            <span className="italic text-stone-300">Add {label.toLowerCase()}</span>
+          ) : (
+            value
+          )}
+        </Tag>
+      )}
 
       <button
         type="button"
@@ -97,7 +109,7 @@ export function EditableText({
         title={`Edit ${label}`}
         className={
           showValue
-            ? "absolute -right-2 -top-2 flex items-center gap-1 rounded-sm border border-stone-300 bg-white p-1 text-stone-500 opacity-0 shadow-sm transition-opacity hover:border-stone-500 hover:text-stone-800 group-hover:opacity-100"
+            ? `absolute -right-2 -top-2 flex items-center gap-1 rounded-sm border border-stone-300 bg-white p-1 text-stone-500 ${isEmpty ? "opacity-100" : "opacity-0"} shadow-sm transition-opacity hover:border-stone-500 hover:text-stone-800 group-hover:opacity-100`
             : "flex items-center gap-1 rounded-sm border border-stone-300 bg-white px-1.5 py-1 text-stone-500 transition-colors hover:border-stone-500 hover:text-stone-800"
         }
       >
