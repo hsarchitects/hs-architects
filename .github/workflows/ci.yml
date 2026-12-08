@@ -16,6 +16,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      # PageProps/LayoutProps are generated route types; a fresh checkout has none.
+      - run: npx next typegen
       - run: npx tsc --noEmit
       # Needs no secrets: the database and Cloudinary clients are created
       # lazily, and every content page is rendered per request.
