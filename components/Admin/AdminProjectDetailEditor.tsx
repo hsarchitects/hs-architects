@@ -108,12 +108,28 @@ function AdminProjectDetailEditorInner({
     [updateProject]
   );
 
+  /**
+   * Each line of the edited text becomes its own paragraph, so one box can
+   * hold several; clearing the box removes the paragraph.
+   */
   const handleDescriptionChange = useCallback(
     (id: string, text: string) =>
       updateProject((project) => ({
         ...project,
-        description: project.description.map((paragraph) =>
-          paragraph.id === id ? { ...paragraph, text } : paragraph
+        description: project.description.flatMap((paragraph) =>
+          paragraph.id !== id
+            ? [paragraph]
+            : text
+                .split(/\n+/)
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .map((line, i) => ({
+                  id:
+                    i === 0
+                      ? paragraph.id
+                      : `${project.id}-p${Math.random().toString(36).slice(2, 7)}`,
+                  text: line,
+                }))
         ),
       })),
     [updateProject]
