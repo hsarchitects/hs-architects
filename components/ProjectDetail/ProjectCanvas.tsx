@@ -62,6 +62,12 @@ type ProjectCanvasProps = {
    * The admin picks one per image; on the public page the tile then opens it.
    */
   categories?: CanvasCategory[];
+  /**
+   * Snap dividers to columns of 1/maxItemsPerRow (or an even split of the
+   * row), and re-split a row evenly when an image is added or removed. The
+   * /projects grid uses this so tiles line up three across.
+   */
+  snap?: boolean;
 };
 
 const DEFAULT_MAX_ITEMS_PER_ROW = 4;
@@ -77,6 +83,16 @@ function newId(prefix: string) {
 /** A fresh image starts as a grey placeholder the admin then replaces. */
 function blankImage(): ProjectImage {
   return { id: newId("img"), src: "", alt: "", span: 1 };
+}
+
+/** A snapping row stays evenly split as images come and go. */
+function evenly(items: ProjectImage[], snap: boolean) {
+  return snap ? items.map((item) => ({ ...item, span: 1 })) : items;
+}
+
+/** Fractions of the row at which a boundary can sit: 1/n, 2/n, … */
+function fractions(n: number) {
+  return Array.from({ length: Math.max(0, n - 1) }, (_, i) => (i + 1) / n);
 }
 
 function Toolbar({ children }: { children: React.ReactNode }) {
@@ -135,6 +151,7 @@ export function ProjectCanvas({
   maxItemsPerRow = DEFAULT_MAX_ITEMS_PER_ROW,
   expandable = false,
   categories,
+  snap = false,
 }: ProjectCanvasProps) {
   const { isEditMode, showToast } = useEditMode();
   const isEditable = isEditMode && !!onRowsChange;
@@ -213,6 +230,7 @@ export function ProjectCanvas({
 
   return (
     <div
+      data-canvas
       className="flex flex-col"
       style={{ "--row-gap": gap, gap } as React.CSSProperties}
     >
@@ -224,9 +242,8 @@ export function ProjectCanvas({
           allowAddImages={allowAddImages}
           allowAddRows={allowAddRows}
           maxItemsPerRow={maxItemsPerRow}
+          snap={snap}
           imageSizes={imageSizes}
-          rowIndex={rowIndex}
-          rowCount={rows.length}
           canExpand={canExpand}
           categories={categories}
           expandedId={expandedId}
@@ -256,13 +273,16 @@ export function ProjectCanvas({
           onAddImage={() =>
             replaceRow(row.id, (current) => ({
               ...current,
-              items: [...current.items, blankImage()],
+              items: evenly([...current.items, blankImage()], snap),
             }))
           }
           onDeleteImage={(imageId) =>
             replaceRow(row.id, (current) => ({
               ...current,
-              items: current.items.filter((item) => item.id !== imageId),
+              items: evenly(
+                current.items.filter((item) => item.id !== imageId),
+                snap
+              ),
             }))
           }
           onMove={(direction) => {
@@ -300,9 +320,8 @@ function CanvasRow({
   allowAddImages,
   allowAddRows,
   maxItemsPerRow,
+  snap,
   imageSizes,
-  rowIndex,
-  rowCount,
   canExpand,
   categories,
   expandedId,
@@ -323,9 +342,8 @@ function CanvasRow({
   allowAddImages: boolean;
   allowAddRows: boolean;
   maxItemsPerRow: number;
+  snap: boolean;
   imageSizes: string;
-  rowIndex: number;
-  rowCount: number;
   canExpand: boolean;
   categories?: CanvasCategory[];
   expandedId: string | null;
@@ -367,17 +385,26 @@ function CanvasRow({
     // takes from its neighbour and the other items stay put.
     const pairTotal = startSpans[index] + startSpans[index + 1];
     const pairWidth = (pairTotal / total) * rowWidth;
+    const before = startSpans.slice(0, index).reduce((sum, s) => sum + s, 0);
+    // Snap points as shares of the pair: the grid's columns, plus an even
+    // split of this row, kept only where they fall inside the pair.
+    const snapShares = snap
+      ? [...fractions(maxItemsPerRow), ...fractions(row.items.length)]
+          .map((f) => (f * total - before) / pairTotal)
+          .filter((share) => share > 0.01 && share < 0.99)
+      : null;
     let latest = startSpans;
 
     function onMove(moveEvent: PointerEvent) {
       const deltaFraction = (moveEvent.clientX - startX) / (pairWidth || 1);
-      const leftShare = Math.min(
-        1 - MIN_SPAN_FRACTION,
-        Math.max(
-          MIN_SPAN_FRACTION,
-          startSpans[index] / pairTotal + deltaFraction
-        )
-      );
+      const raw = startSpans[index] / pairTotal + deltaFraction;
+      const leftShare = snapShares
+        ? snapShares.reduce(
+            (best, share) =>
+              Math.abs(share - raw) < Math.abs(best - raw) ? share : best,
+            snapShares[0] ?? startSpans[index] / pairTotal
+          )
+        : Math.min(1 - MIN_SPAN_FRACTION, Math.max(MIN_SPAN_FRACTION, raw));
       latest = [...startSpans];
       latest[index] = pairTotal * leftShare;
       latest[index + 1] = pairTotal * (1 - leftShare);
@@ -475,10 +502,6 @@ function CanvasRow({
               isExpanded={expandedId === item.id}
               isDimmed={isAnyExpanded && expandedId !== item.id}
               canExpand={canExpand}
-              indexInRow={index}
-              itemsInRow={row.items.length}
-              rowIndex={rowIndex}
-              rowCount={rowCount}
               alt={item.alt}
               link={tileLink(categories, item)}
               onExpandChange={(open) => onExpandChange(item.id, open)}
@@ -551,19 +574,14 @@ function CanvasRow({
 
 /**
  * The clipped frame around one image. Normally it just fills its slot; when
- * the tile is enlarged it grows to roughly twice its own width and height and
- * shifts back toward the middle of the grid, so an edge tile expands inward
- * instead of spilling outside it. Offsets are in percentages of the tile's own
- * box, which keeps this working whatever widths the admin has dragged.
+ * the tile is enlarged it grows to roughly twice its own width and height,
+ * centred on itself, then capped at the grid's size and pushed back inside
+ * its edges, so no tile, however wide the admin dragged it, spills out.
  */
 function TileFrame({
   isExpanded,
   isDimmed,
   canExpand,
-  indexInRow,
-  itemsInRow,
-  rowIndex,
-  rowCount,
   alt,
   link,
   onExpandChange,
@@ -572,34 +590,40 @@ function TileFrame({
   isExpanded: boolean;
   isDimmed: boolean;
   canExpand: boolean;
-  indexInRow: number;
-  itemsInRow: number;
-  rowIndex: number;
-  rowCount: number;
   alt: string;
   /** The project this tile opens, if the admin has picked one. */
   link?: TileLink;
   onExpandChange: (open: boolean) => void;
   children: React.ReactNode;
 }) {
-  const gap = "var(--row-gap, 0.375rem)";
+  const [box, setBox] = useState<React.CSSProperties | null>(null);
 
-  /** Pulls the enlarged tile back from whichever edge it would overflow. */
-  function offset(index: number, count: number) {
-    if (count < 2) return "0%";
-    if (index === 0) return "0%";
-    if (index === count - 1) return `calc(-100% - ${gap})`;
-    return `calc(-50% - (${gap} / 2))`;
+  /** Measures the enlarged box, in px relative to the tile's slot. */
+  function open(el: HTMLElement) {
+    const grid = el.closest<HTMLElement>("[data-canvas]");
+    const slot = el.parentElement;
+    if (grid && slot) {
+      const g = grid.getBoundingClientRect();
+      const s = slot.getBoundingClientRect();
+      const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+      const width = Math.min(s.width * 2 + gap, g.width);
+      const height = Math.min(s.height * 2 + gap, g.height);
+      const fit = (start: number, size: number, grown: number, min: number, max: number) =>
+        Math.min(Math.max(start - (grown - size) / 2, min), max - grown) - start;
+      setBox({
+        left: fit(s.left, s.width, width, g.left, g.right),
+        top: fit(s.top, s.height, height, g.top, g.bottom),
+        width,
+        height,
+      });
+    }
+    onExpandChange(true);
   }
 
-  const style: React.CSSProperties = isExpanded
-    ? {
-        left: offset(indexInRow, itemsInRow),
-        top: offset(rowIndex, rowCount),
-        width: `calc(200% + ${gap})`,
-        height: `calc(200% + ${gap})`,
-      }
-    : { left: 0, top: 0, width: "100%", height: "100%" };
+  const style: React.CSSProperties =
+    isExpanded && box
+      ? box
+      : { left: 0, top: 0, width: "100%", height: "100%" };
 
   const className = `absolute overflow-hidden bg-stone-200 ${
     canExpand
@@ -618,9 +642,9 @@ function TileFrame({
   // Focusable so the keyboard can reach it: focus enlarges, as hover does.
   // A tap on a touch screen arrives as a mouseenter, so it works too.
   const hover = {
-    onMouseEnter: () => onExpandChange(true),
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => open(e.currentTarget),
     onMouseLeave: () => onExpandChange(false),
-    onFocus: () => onExpandChange(true),
+    onFocus: (e: React.FocusEvent<HTMLElement>) => open(e.currentTarget),
     onBlur: () => onExpandChange(false),
     className,
     style,

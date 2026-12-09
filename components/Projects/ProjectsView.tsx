@@ -160,6 +160,7 @@ export function ProjectsView({
               allowAddImages
               allowAddRows={false}
               maxItemsPerRow={3}
+              snap
               expandable
               categories={section.links.map((link) => ({
                 id: link.id,
